@@ -16,33 +16,68 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Login to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/docker-login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Pull, Scrub, and Rebuild
+      - name: Pull, Scrub, and Clone Metadata
         run: |
-          # 1. Pull the official image and export it
-          docker pull --platform linux/arm64 jokobsk/netalertx:latest
-          docker create --name netx_temp jokobsk/netalertx:latest
+          IMAGE="jokobsk/netalertx:latest"
+          docker pull --platform linux/arm64 $IMAGE
+          
+          # 1. Export flattened filesystem (The Body)
+          docker create --name netx_temp $IMAGE
           docker export netx_temp -o temp.tar
           
-          # 2. Unzip the tarball into a folder
+          # 2. Scrub capabilities (The xattr killer)
           mkdir rootfs
           sudo tar -xf temp.tar -C rootfs
-          
-          # 3. THE MAGIC BULLET: Search and destroy ALL capability flags
           echo "Hunting for xattr flags..."
           sudo getcap -r rootfs/ 2>/dev/null | awk '{print $1}' | sudo xargs -r -I{} setcap -r {}
-          
-          # 4. Repackage into a sterile tarball
           sudo tar -cf safe.tar -C rootfs .
           
-          # 5. Rebuild it from scratch
+          # 3. Dynamically generate Dockerfile to clone original metadata (The Brain)
           echo "FROM scratch" > Dockerfile
           echo "ADD safe.tar /" >> Dockerfile
-          echo 'ENTRYPOINT ["/init"]' >> Dockerfile
+          
+          # Extract Environment Variables
+          docker inspect $IMAGE | jq -r '.[0].Config.Env[]' | while read -r line; do
+            key="${line%%=*}"
+            val="${line#*=}"
+            echo "ENV $key=\"$val\"" >> Dockerfile
+          done
+          
+          # Extract Working Directory
+          WORKDIR=$(docker inspect $IMAGE | jq -r '.[0].Config.WorkingDir')
+          if [ "$WORKDIR" != "null" ] && [ "$WORKDIR" != "" ]; then
+            echo "WORKDIR $WORKDIR" >> Dockerfile
+          fi
+          
+          # Extract Entrypoint
+          ENTRY=$(docker inspect $IMAGE | jq -c '.[0].Config.Entrypoint')
+          if [ "$ENTRY" != "null" ] && [ "$ENTRY" != "[]" ] && [ "$ENTRY" != "" ]; then
+            echo "ENTRYPOINT $ENTRY" >> Dockerfile
+          fi
+          
+          # Extract CMD
+          CMD=$(docker inspect $IMAGE | jq -c '.[0].Config.Cmd')
+          if [ "$CMD" != "null" ] && [ "$CMD" != "[]" ] && [ "$CMD" != "" ]; then
+            echo "CMD $CMD" >> Dockerfile
+          fi
+          
+          # Extract Ports
+          docker inspect $IMAGE | jq -r '.[0].Config.ExposedPorts | keys[]?' 2>/dev/null | while read -r port; do
+            echo "EXPOSE $port" >> Dockerfile
+          done
+          
+          # Extract Volumes
+          docker inspect $IMAGE | jq -r '.[0].Config.Volumes | keys[]?' 2>/dev/null | while read -r vol; do
+            echo "VOLUME $vol" >> Dockerfile
+          done
+          
+          echo "--- Generated Dockerfile ---"
+          cat Dockerfile
 
       - name: Build and Push Safe Image
         uses: docker/build-push-action@v5
