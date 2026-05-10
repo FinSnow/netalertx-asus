@@ -23,7 +23,7 @@ jobs:
 
       - name: Pull, Scrub, and Clone Metadata
         run: |
-          IMAGE="jokobsk/netalertx:latest"
+          IMAGE="ghcr.io/netalertx/netalertx-dev:latest"
           docker pull --platform linux/arm64 $IMAGE
           
           # 1. Export flattened filesystem (The Body)
@@ -85,4 +85,4 @@ jobs:
           context: .
           platforms: linux/arm64
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/netalertx-asus:latest
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/netalertx-asus:dev
