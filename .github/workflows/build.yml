@@ -1,0 +1,44 @@
+name: Strip xattr and Push to Docker Hub
+
+on:
+  workflow_dispatch: 
+
+jobs:
+  flatten-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull, Flatten, and Strip ARM64 Image
+        run: |
+          # 1. Pull the official image
+          docker pull --platform linux/arm64 jokobsk/netalertx:latest
+          
+          # 2. Create a temporary container
+          docker create --name netx_temp jokobsk/netalertx:latest
+          
+          # 3. Export it (This physically strips ALL xattr/capabilities)
+          docker export netx_temp -o netalertx-flat.tar
+          
+          # 4. Rebuild it from scratch
+          echo "FROM scratch" > Dockerfile
+          echo "ADD netalertx-flat.tar /" >> Dockerfile
+          echo 'ENTRYPOINT ["/init"]' >> Dockerfile
+
+      - name: Build and Push Safe Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/netalertx-asus:latest
