@@ -23,7 +23,7 @@ jobs:
 
       - name: Pull, Scrub, and Clone Metadata
         run: |
-          IMAGE="netalertx/netalertx:latest"
+          IMAGE="jokobsk/netalertx:latest"
           docker pull --platform linux/arm64 $IMAGE
           
           # 1. Export flattened filesystem (The Body)
