@@ -1,7 +1,10 @@
 name: Strip xattr and Push to Docker Hub
 
 on:
-  workflow_dispatch: 
+  workflow_dispatch: # This keeps the button so you can still run it manually anytime
+  schedule:
+    # This runs automatically at 3:00 AM UTC every Sunday
+    - cron: '0 3 * * 0'
 
 jobs:
   flatten-and-push:
@@ -41,4 +44,5 @@ jobs:
           context: .
           platforms: linux/arm64
           push: true
+          # Dynamically tags it using your secret username
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/netalertx-asus:latest
