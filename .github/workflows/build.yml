@@ -1,9 +1,8 @@
 name: Strip xattr and Push to Docker Hub
 
 on:
-  workflow_dispatch: # This keeps the button so you can still run it manually anytime
+  workflow_dispatch: 
   schedule:
-    # This runs automatically at 3:00 AM UTC every Sunday
     - cron: '0 3 * * 0'
 
 jobs:
@@ -22,20 +21,27 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Pull, Flatten, and Strip ARM64 Image
+      - name: Pull, Scrub, and Rebuild
         run: |
-          # 1. Pull the official image
+          # 1. Pull the official image and export it
           docker pull --platform linux/arm64 jokobsk/netalertx:latest
-          
-          # 2. Create a temporary container
           docker create --name netx_temp jokobsk/netalertx:latest
+          docker export netx_temp -o temp.tar
           
-          # 3. Export it (This physically strips ALL xattr/capabilities)
-          docker export netx_temp -o netalertx-flat.tar
+          # 2. Unzip the tarball into a folder
+          mkdir rootfs
+          sudo tar -xf temp.tar -C rootfs
           
-          # 4. Rebuild it from scratch
+          # 3. THE MAGIC BULLET: Search and destroy ALL capability flags
+          echo "Hunting for xattr flags..."
+          sudo getcap -r rootfs/ 2>/dev/null | awk '{print $1}' | sudo xargs -r -I{} setcap -r {}
+          
+          # 4. Repackage into a sterile tarball
+          sudo tar -cf safe.tar -C rootfs .
+          
+          # 5. Rebuild it from scratch
           echo "FROM scratch" > Dockerfile
-          echo "ADD netalertx-flat.tar /" >> Dockerfile
+          echo "ADD safe.tar /" >> Dockerfile
           echo 'ENTRYPOINT ["/init"]' >> Dockerfile
 
       - name: Build and Push Safe Image
@@ -44,5 +50,4 @@ jobs:
           context: .
           platforms: linux/arm64
           push: true
-          # Dynamically tags it using your secret username
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/netalertx-asus:latest
